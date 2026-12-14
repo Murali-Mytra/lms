@@ -120,6 +120,7 @@ export class Upload {
 				file: file.file_url,
 				readOnly: this.readOnly,
 				quizzes: file.quizzes || [],
+				courseName: (this.config?.course as string) || '',
 				saveQuizzes: (quizzes: VideoQuiz[]) => {
 					if (this.readOnly) return
 					this.data.quizzes = quizzes

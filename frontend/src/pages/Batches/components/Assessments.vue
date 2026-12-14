@@ -179,6 +179,7 @@ const getRowRoute = (row) => {
 			params: {
 				quizID: row.assessment_name,
 			},
+			query: { batch: props.batch },
 		}
 	}
 }

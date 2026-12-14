@@ -2465,7 +2465,11 @@ def can_view_quiz_answers(quiz: str, show_answers=None) -> bool:
 
 
 @frappe.whitelist()
-def get_quiz_with_questions(quiz: str) -> dict:
+def get_quiz_with_questions(
+	quiz: str,
+	course: str | None = None,
+	batch: str | None = None,
+) -> dict:
 	"""Return the quiz doc plus every question's details in a single round trip.
 
 	When scheduling blocks the quiz for a non-privileged user, question content
@@ -2489,10 +2493,21 @@ def get_quiz_with_questions(quiz: str) -> dict:
 		)
 		frappe.throw(_("You are not authorized to view this quiz."), frappe.PermissionError)
 
-	quiz_doc = enrich_schedule_payload(frappe.get_doc("LMS Quiz", quiz).as_dict())
+	quiz_doc = frappe.get_doc("LMS Quiz", quiz).as_dict()
+	quiz_doc["schedule_course"] = course
+	quiz_doc["schedule_batch"] = batch
+	quiz_doc = enrich_schedule_payload(quiz_doc)
 	reason = quiz_doc.get("schedule_block_reason")
 
 	privileged = bool(PRIVILEGED_ROLES & set(frappe.get_roles()))
+	if (
+		quiz_doc.get("enable_scheduling")
+		and quiz_doc.get("scheduling_type") == "Based on Enrollment"
+		and not course
+		and not batch
+		and not privileged
+	):
+		frappe.throw(_("Open this quiz from your course or batch"), frappe.PermissionError)
 	withhold_questions = bool(reason) and not privileged
 
 	questions_by_name = {}

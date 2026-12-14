@@ -706,7 +706,7 @@ const renderEditor = (holder: string, content: string): EditorJS | null => {
 	nextTick(() => document.getElementById(holder)?.replaceChildren(host))
 	return new EditorJS({
 		holder: host,
-		tools: getEditorTools(false, {}, { studentView: isStudentView.value }),
+		tools: getEditorTools(false, {}, { studentView: isStudentView.value, course: props.courseName }),
 		data: sanitizeEditorJs(data),
 		readOnly: true,
 		defaultBlock: 'embed',

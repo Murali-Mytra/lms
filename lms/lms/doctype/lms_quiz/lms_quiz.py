@@ -190,6 +190,8 @@ def submit_quiz(
 	violation_count: int = 0,
 	submission_reason: str = "manual",
 	violation_events: str | None = None,
+	course: str | None = None,
+	batch: str | None = None,
 ):
 	if not isinstance(quiz, str):
 		frappe.throw(_("Invalid quiz."), frappe.ValidationError)
@@ -238,6 +240,8 @@ def submit_quiz(
 		scheduling_type=quiz_details.scheduling_type,
 		days_after_enrollment=quiz_details.days_after_enrollment,
 		quiz=quiz,
+		course=course,
+		batch=batch,
 	)
 
 	data = process_results(results, quiz_details)
