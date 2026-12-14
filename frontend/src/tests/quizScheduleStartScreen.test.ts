@@ -351,4 +351,27 @@ describe('Scheduled quiz start screen', () => {
 		expect(wrapper.text()).not.toContain('no questions')
 		wrapper.unmount()
 	})
+
+	it('shows locked notice, not no questions, for enrollment scheduling without an effective date', async () => {
+		resourceState.response = scheduledQuizResponse({
+			scheduling_type: 'Based on Enrollment',
+			days_after_enrollment: 7,
+			schedule_start: null,
+			schedule_end: null,
+			schedule_start_iso: null,
+			schedule_end_iso: null,
+			schedule_block_reason: 'not_started',
+		})
+		resourceState.response.quiz.questions = []
+		resourceState.response.questions_by_name = {}
+		const wrapper = await mountQuiz()
+
+		const notice = wrapper.find('[data-testid="quiz-schedule-notice"]')
+		expect(notice.attributes('data-state')).toBe('not_started')
+		expect(notice.text()).toContain('This quiz is not available yet.')
+		expect(wrapper.find('[data-testid="quiz-stats"]').exists()).toBe(false)
+		expect(wrapper.text()).not.toContain('no questions')
+		expect(startButton(wrapper)).toBeUndefined()
+		wrapper.unmount()
+	})
 })

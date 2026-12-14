@@ -32,7 +32,7 @@
 			</div>
 		</div>
 		<div v-else-if="block.includes('{{ Quiz')">
-			<Quiz :quiz="getId(block)" />
+			<Quiz :quiz="getId(block)" :courseName="courseName" />
 		</div>
 		<div
 			v-else-if="block.includes('{{ Video')"
@@ -93,7 +93,7 @@
 		<div v-else v-safe-html:rich="renderMarkdown(block)"></div>
 	</div>
 	<div v-if="quizId">
-		<Quiz :quiz="quizId" />
+		<Quiz :quiz="quizId" :courseName="courseName" />
 	</div>
 </template>
 <script setup lang="ts">
@@ -122,6 +122,7 @@ defineProps<{
 	content: string
 	youtube?: string
 	quizId?: string
+	courseName?: string
 }>()
 
 const getId = (block: string): string => {

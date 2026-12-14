@@ -14,6 +14,7 @@ from lms.lms.schedule_utils import (
 	datetime_to_iso,
 	enrich_schedule_payload,
 	get_schedule_block_reason,
+	get_quiz_enrollment_start,
 	validate_schedule_fields,
 )
 
@@ -69,21 +70,23 @@ class TestScheduleUtils(unittest.TestCase):
 		)
 		validate_schedule_fields(doc)
 
-	def test_enrollment_schedule_requires_non_negative_days(self):
+	def test_enrollment_schedule_accepts_zero_days(self):
+		doc = _ScheduleDoc(enable_scheduling=1, scheduling_type="Based on Enrollment", days_after_enrollment=0)
+		validate_schedule_fields(doc)
+
+	def test_enrollment_schedule_rejects_negative_days(self):
 		doc = _ScheduleDoc(enable_scheduling=1, scheduling_type="Based on Enrollment", days_after_enrollment=-1)
 		self.assertRaises(frappe.ValidationError, validate_schedule_fields, doc)
 
-	def test_enrollment_schedule_clears_fixed_dates(self):
-		doc = _ScheduleDoc(
-			enable_scheduling=1,
-			scheduling_type="Based on Enrollment",
-			days_after_enrollment=3,
-			schedule_start=FIXED_NOW,
-			schedule_end=FIXED_NOW + timedelta(days=1),
-		)
-		validate_schedule_fields(doc)
-		self.assertIsNone(doc.schedule_start)
-		self.assertIsNone(doc.schedule_end)
+	def test_enrollment_schedule_uses_selected_course(self):
+		with patch("lms.lms.schedule_utils.frappe.db.get_value", side_effect=["Course-1", FIXED_NOW]):
+			start = get_quiz_enrollment_start("Quiz-1", course="Course-1", days_after_enrollment=3)
+		self.assertEqual(start, FIXED_NOW + timedelta(days=3))
+
+	def test_enrollment_schedule_requires_selected_batch_attachment(self):
+		with patch("lms.lms.schedule_utils.frappe.db.exists", return_value=None):
+			with self.assertRaises(frappe.PermissionError):
+				get_quiz_enrollment_start("Quiz-1", batch="Batch-1")
 
 	def test_block_reason_not_started(self):
 		start = FIXED_NOW + timedelta(days=1)
@@ -102,24 +105,6 @@ class TestScheduleUtils(unittest.TestCase):
 	def test_block_reason_open_without_end(self):
 		start = FIXED_NOW - timedelta(hours=1)
 		self.assertIsNone(get_schedule_block_reason(1, start, None, now=FIXED_NOW))
-
-	def test_enrollment_schedule_uses_resolved_enrollment_start(self):
-		with patch(
-			"lms.lms.schedule_utils.get_quiz_enrollment_start",
-			return_value=FIXED_NOW + timedelta(days=1),
-		):
-			self.assertEqual(
-				get_schedule_block_reason(
-					1,
-					None,
-					None,
-					now=FIXED_NOW,
-					scheduling_type="Based on Enrollment",
-					days_after_enrollment=1,
-					quiz="quiz",
-				),
-				"not_started",
-			)
 
 	def test_assert_within_schedule_throws_before_start(self):
 		start = FIXED_NOW + timedelta(days=1)

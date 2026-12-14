@@ -383,7 +383,7 @@
 						:required="true"
 					/>
 					<FormControl
-						v-if="doc.enable_scheduling && doc.scheduling_type == 'Fixed'"
+					v-if="doc.enable_scheduling && doc.scheduling_type == 'Fixed'"
 						type="datetime-local"
 						:model-value="toDatetimeLocal(doc.schedule_end)"
 						@update:model-value="
@@ -575,7 +575,6 @@ const savedQuestions = () =>
 const scheduleConfigurationValid = computed(() => {
 	const current = quizDetails.value.doc
 	if (!current?.enable_scheduling) return true
-	if (!current.scheduling_type) return false
 	if (current.scheduling_type == 'Based on Enrollment')
 		return (
 			current.days_after_enrollment !== null &&
@@ -583,11 +582,8 @@ const scheduleConfigurationValid = computed(() => {
 			current.days_after_enrollment !== '' &&
 			Number(current.days_after_enrollment) >= 0
 		)
-	if (!current.schedule_start) return false
-	return (
-		!current.schedule_end ||
-		new Date(current.schedule_end) > new Date(current.schedule_start)
-	)
+	if (!current.scheduling_type || !current.schedule_start) return false
+	return !current.schedule_end || new Date(current.schedule_end) > new Date(current.schedule_start)
 })
 
 // setValue replaces doc wholesale and unmounts every open editor, so a save waits for them.

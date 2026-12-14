@@ -26,9 +26,8 @@ def validate_schedule_fields(doc) -> None:
 	if getattr(doc, "scheduling_type", "Fixed") == "Based on Enrollment":
 		if doc.days_after_enrollment in (None, ""):
 			frappe.throw(_("Days After Enrollment is required when scheduling is based on enrollment."))
-		days_after_enrollment = cint(doc.days_after_enrollment)
-		if days_after_enrollment < 1:
-			frappe.throw(_("Days After Enrollment must be 1 or more."))
+		if cint(doc.days_after_enrollment) < 0:
+			frappe.throw(_("Days After Enrollment must be 0 or more."))
 		doc.schedule_start = None
 		doc.schedule_end = None
 		return
@@ -52,6 +51,8 @@ def get_schedule_block_reason(
 	scheduling_type="Fixed",
 	days_after_enrollment=0,
 	quiz=None,
+	course=None,
+	batch=None,
 	user=None,
 ) -> str | None:
 	"""Return 'not_started', 'ended', or None if the window is open."""
@@ -60,7 +61,9 @@ def get_schedule_block_reason(
 
 	now = now or now_datetime()
 	if scheduling_type == "Based on Enrollment":
-		schedule_start = get_quiz_enrollment_start(quiz, user, days_after_enrollment)
+		schedule_start = get_quiz_enrollment_start(
+			quiz, course=course, batch=batch, user=user, days_after_enrollment=days_after_enrollment
+		)
 		if not schedule_start:
 			return "not_started"
 	if schedule_start and now < get_datetime(schedule_start):
@@ -79,6 +82,8 @@ def assert_within_schedule(
 	scheduling_type="Fixed",
 	days_after_enrollment=0,
 	quiz=None,
+	course=None,
+	batch=None,
 	user=None,
 ) -> None:
 	"""Throw if the current time is outside the availability window."""
@@ -89,6 +94,8 @@ def assert_within_schedule(
 		scheduling_type=scheduling_type,
 		days_after_enrollment=days_after_enrollment,
 		quiz=quiz,
+		course=course,
+		batch=batch,
 		user=user,
 	)
 	if not reason:
@@ -114,49 +121,53 @@ def assert_doc_within_schedule(doc, *, label: str | None = None) -> None:
 		doc.get("enable_scheduling") if hasattr(doc, "get") else getattr(doc, "enable_scheduling", 0),
 		doc.get("schedule_start") if hasattr(doc, "get") else getattr(doc, "schedule_start", None),
 		doc.get("schedule_end") if hasattr(doc, "get") else getattr(doc, "schedule_end", None),
+		label=label,
 		scheduling_type=doc.get("scheduling_type") if hasattr(doc, "get") else getattr(doc, "scheduling_type", "Fixed"),
 		days_after_enrollment=doc.get("days_after_enrollment") if hasattr(doc, "get") else getattr(doc, "days_after_enrollment", 0),
 		quiz=doc.get("name") if hasattr(doc, "get") else getattr(doc, "name", None),
-		label=label,
+		course=doc.get("course") if hasattr(doc, "get") else getattr(doc, "course", None),
+		batch=doc.get("batch") if hasattr(doc, "get") else getattr(doc, "batch", None),
 	)
 
 
-def get_quiz_enrollment_start(quiz, user=None, days_after_enrollment=0):
+def get_quiz_enrollment_start(
+	quiz, *, course=None, batch=None, user=None, days_after_enrollment=0
+):
 	if not quiz:
 		return None
 	user = user or frappe.session.user
 
-	batch = frappe.qb.DocType("LMS Assessment")
-	batch_enrollment = frappe.qb.DocType("LMS Batch Enrollment")
-	batch_rows = (
-		frappe.qb.from_(batch_enrollment)
-		.join(batch)
-		.on(batch.parent == batch_enrollment.batch)
-		.select(batch_enrollment.creation)
-		.where(
-			(batch.assessment_type == "LMS Quiz")
-			& (batch.assessment_name == quiz)
-			& (batch.parenttype == "LMS Batch")
-			& (batch_enrollment.member == user)
+	if batch:
+		attached = frappe.db.exists(
+			"LMS Assessment",
+			{
+				"parent": batch,
+				"parenttype": "LMS Batch",
+				"assessment_type": "LMS Quiz",
+				"assessment_name": quiz,
+			},
 		)
-		.orderby(batch_enrollment.creation)
-		.limit(1)
-	).run(pluck=True)
-	if batch_rows:
-		return add_days(get_datetime(batch_rows[0]), int(days_after_enrollment or 0))
+		if not attached:
+			frappe.throw(_("This quiz is not attached to the selected batch."), frappe.PermissionError)
+		creation = frappe.db.get_value(
+			"LMS Batch Enrollment", {"batch": batch, "member": user}, "creation"
+		)
+		return add_days(get_datetime(creation), cint(days_after_enrollment)) if creation else None
 
-	course = frappe.db.get_value("LMS Quiz", quiz, "course")
-	if not course:
-		lesson = frappe.db.get_value("LMS Quiz", quiz, "lesson")
-		chapter = frappe.db.get_value("Course Lesson", lesson, "chapter") if lesson else None
-		course = frappe.db.get_value("Course Chapter", chapter, "course") if chapter else None
-	if not course:
-		return None
+	if course:
+		quiz_course = frappe.db.get_value("LMS Quiz", quiz, "course")
+		if not quiz_course:
+			lesson = frappe.db.get_value("LMS Quiz", quiz, "lesson")
+			chapter = frappe.db.get_value("Course Lesson", lesson, "chapter") if lesson else None
+			quiz_course = frappe.db.get_value("Course Chapter", chapter, "course") if chapter else None
+		if quiz_course != course:
+			frappe.throw(_("This quiz does not belong to the selected course."), frappe.PermissionError)
+		creation = frappe.db.get_value(
+			"LMS Enrollment", {"course": course, "member": user}, "creation", order_by="creation asc"
+		)
+		return add_days(get_datetime(creation), cint(days_after_enrollment)) if creation else None
 
-	creation = frappe.db.get_value(
-		"LMS Enrollment", {"course": course, "member": user}, "creation", order_by="creation asc"
-	)
-	return add_days(get_datetime(creation), int(days_after_enrollment or 0)) if creation else None
+	return None
 
 
 def datetime_to_iso(value) -> str | None:
@@ -175,19 +186,22 @@ def datetime_to_iso(value) -> str | None:
 
 def enrich_schedule_payload(doc: dict) -> dict:
 	"""Attach schedule_block_reason and offset-aware ISO timestamps for the UI."""
-	scheduling_type = doc.get("scheduling_type", "Fixed")
+	course = doc.pop("schedule_course", None)
+	batch = doc.pop("schedule_batch", None)
 	effective_start = doc.get("schedule_start")
-	if scheduling_type == "Based on Enrollment":
+	if doc.get("scheduling_type", "Fixed") == "Based on Enrollment":
 		effective_start = get_quiz_enrollment_start(
-			doc.get("name"), frappe.session.user, doc.get("days_after_enrollment", 0)
+			doc.get("name"), course=course, batch=batch, days_after_enrollment=doc.get("days_after_enrollment", 0)
 		)
 	doc["schedule_block_reason"] = get_schedule_block_reason(
 		doc.get("enable_scheduling"),
 		effective_start,
 		doc.get("schedule_end"),
-		scheduling_type=scheduling_type,
+		scheduling_type=doc.get("scheduling_type", "Fixed"),
 		days_after_enrollment=doc.get("days_after_enrollment", 0),
 		quiz=doc.get("name"),
+		course=course,
+		batch=batch,
 	)
 	doc["schedule_start_iso"] = datetime_to_iso(effective_start)
 	doc["schedule_end_iso"] = datetime_to_iso(doc.get("schedule_end"))

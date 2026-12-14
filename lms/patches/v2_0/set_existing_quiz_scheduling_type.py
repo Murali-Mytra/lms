@@ -6,6 +6,7 @@ def execute():
 		"""
 		update `tabLMS Quiz`
 		set scheduling_type = 'Fixed'
-		where enable_scheduling = 1 and (scheduling_type is null or scheduling_type = '')
+		where enable_scheduling = 1
+			and (scheduling_type is null or scheduling_type = '')
 		"""
 	)

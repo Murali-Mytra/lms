@@ -398,6 +398,7 @@
 								:content="lesson.data.body"
 								:youtube="lesson.data.youtube"
 								:quizId="lesson.data.quiz_id"
+								:courseName="courseName"
 							/>
 						</div>
 						<button

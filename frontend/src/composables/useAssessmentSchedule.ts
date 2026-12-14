@@ -9,6 +9,7 @@ export interface ScheduledAssessment {
 	schedule_end?: string | null
 	schedule_end_iso?: string | null
 	days_after_enrollment?: number
+	schedule_block_reason?: BlockReason
 }
 
 type BlockReason = 'not_started' | 'ended' | null
@@ -49,24 +50,49 @@ function useScheduleClock(enabled: () => unknown) {
 
 export function useAssessmentSchedule(
 	assessment: () => ScheduledAssessment | null | undefined,
-	messages: { opensOn: (date: string) => string; ended: () => string }
+	messages: {
+		opensOn: (date: string) => string
+		ended: () => string
+		notStarted?: () => string
+	}
 ) {
 	const now = useScheduleClock(() => assessment()?.enable_scheduling)
 	const start = () =>
 		assessment()?.schedule_start_iso || assessment()?.schedule_start
 
-	const scheduleBlockReason = computed<BlockReason>(() =>
-		getScheduleBlockReason(
-			assessment()?.enable_scheduling,
-			start(),
-			assessment()?.schedule_end_iso || assessment()?.schedule_end,
-			now.value
+	const scheduleBlockReason = computed<BlockReason>(() => {
+		const item = assessment()
+		if (!item?.enable_scheduling) return null
+		const effectiveStart = start()
+		if (effectiveStart) {
+			return getScheduleBlockReason(
+				item.enable_scheduling,
+				effectiveStart,
+				item.schedule_end_iso || item.schedule_end,
+				now.value
+			)
+		}
+		if (item.scheduling_type === 'Based on Enrollment') {
+			return item.schedule_block_reason ?? 'not_started'
+		}
+		return (
+			item.schedule_block_reason ??
+			getScheduleBlockReason(
+				item.enable_scheduling,
+				effectiveStart,
+				item.schedule_end_iso || item.schedule_end,
+				now.value
+			)
 		)
-	)
+	})
 	const scheduleBlocked = computed(() => !!scheduleBlockReason.value)
 	const scheduleMessage = computed(() => {
-		if (scheduleBlockReason.value === 'not_started')
-			return messages.opensOn(formatScheduleDate(start()))
+		if (scheduleBlockReason.value === 'not_started') {
+			const effectiveStart = start()
+			return effectiveStart
+				? messages.opensOn(formatScheduleDate(effectiveStart))
+				: (messages.notStarted?.() ?? '')
+		}
 		if (scheduleBlockReason.value === 'ended') return messages.ended()
 		return ''
 	})

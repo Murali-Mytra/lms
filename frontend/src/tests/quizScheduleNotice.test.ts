@@ -41,6 +41,23 @@ describe('quizScheduleNotice', () => {
 		).toBeNull()
 	})
 
+	it('shows a generic lock notice for enrollment scheduling without an effective date', () => {
+		const notice = quizScheduleNotice(
+			{
+				enable_scheduling: 1,
+				scheduling_type: 'Based on Enrollment',
+				days_after_enrollment: 7,
+			},
+			NOW
+		)
+		expect(notice?.state).toBe('not_started')
+		expect(notice?.theme).toBe('amber')
+		expect(notice?.title).toBe('This quiz is not available yet.')
+		expect(notice?.description).toBe(
+			'The required enrollment period has not passed. Come back after it is complete.'
+		)
+	})
+
 	it('says the day and how far away it opens', () => {
 		const notice = quizScheduleNotice(
 			scheduled('2026-11-17T10:32:00Z', null),

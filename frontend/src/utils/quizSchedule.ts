@@ -24,6 +24,16 @@ export function quizScheduleNotice(
 	const start = instant(quiz.schedule_start_iso || quiz.schedule_start)
 	const end = instant(quiz.schedule_end_iso || quiz.schedule_end)
 
+	if (!start && quiz.scheduling_type === 'Based on Enrollment') {
+		return {
+			state: 'not_started',
+			theme: 'amber',
+			title: __('This quiz is not available yet.'),
+			description: __(
+				'The required enrollment period has not passed. Come back after it is complete.'
+			),
+		}
+	}
 	if (start && at.isBefore(start)) return notStarted(start, at)
 	if (end && at.isAfter(end)) return ended(end, at)
 	if (!end) return null
